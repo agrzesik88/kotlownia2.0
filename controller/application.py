@@ -57,7 +57,8 @@ class ControllerApplication:
                 password_env=email.password_env,
                 sender=email.sender,
                 recipients=email.recipients,
-            )
+            ),
+            settings_path=config.application.state_file.parent / "notification_settings.json",
         )
 
         self.event_bus = event_bus or EventBus()

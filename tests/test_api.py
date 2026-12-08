@@ -243,3 +243,27 @@ def test_timed_manual_control_accepts_duration(tmp_path: Path) -> None:
     assert response.status_code == 200
     assert response.json()["cwu_circulation_active"] is False
     assert response.json()["cwu_circulation_until"] is not None
+
+
+
+def test_notification_settings_persist_without_changing_automation(tmp_path: Path) -> None:
+    config = write_config(tmp_path)
+    client = TestClient(create_app(config))
+    assert client.get("/api/notification-settings").json() == {"email_enabled": True}
+    automation = client.get("/api/automation-settings").json()
+    response = client.put("/api/notification-settings", json={"email_enabled": False})
+    assert response.status_code == 200
+    assert response.json() == {"email_enabled": False}
+    assert json.loads((tmp_path / "notification_settings.json").read_text()) == {"email_enabled": False}
+    restarted = TestClient(create_app(config))
+    assert restarted.get("/api/notification-settings").json() == {"email_enabled": False}
+    assert restarted.get("/api/automation-settings").json() == automation
+    assert restarted.put("/api/notification-settings", json={"email_enabled": True}).status_code == 200
+    assert client.get("/api/notification-settings").json() == {"email_enabled": True}
+
+
+def test_notification_settings_reject_invalid_payload(tmp_path: Path) -> None:
+    client = TestClient(create_app(write_config(tmp_path)))
+    for payload in ({}, {"email_enabled": "false"}, {"email_enabled": 0}, {"email_enabled": False, "extra": True}):
+        assert client.put("/api/notification-settings", json=payload).status_code == 422
+    assert not (tmp_path / "notification_settings.json").exists()

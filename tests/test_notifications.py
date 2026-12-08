@@ -73,3 +73,35 @@ def test_email_is_not_sent_without_credentials(monkeypatch) -> None:
     )
 
     assert service.send_email("test", "body") is False
+
+
+
+def test_runtime_email_toggle_applies_to_running_service(tmp_path, monkeypatch) -> None:
+    from controller.notifications import save_email_enabled
+
+    monkeypatch.setenv("KOTLOWNIA_SMTP_USERNAME", "raspberrypieddy88@gmail.com")
+    monkeypatch.setenv("KOTLOWNIA_SMTP_PASSWORD", "test-app-password")
+    monkeypatch.setattr(smtplib, "SMTP", FakeSMTP)
+    path = tmp_path / "notification_settings.json"
+    service = NotificationService(
+        EmailConfig(
+            enabled=True,
+            smtp_host="smtp.gmail.com",
+            smtp_port=587,
+            use_starttls=True,
+            username_env="KOTLOWNIA_SMTP_USERNAME",
+            password_env="KOTLOWNIA_SMTP_PASSWORD",
+            sender="sender@example.com",
+            recipients=("recipient@example.com",),
+        ),
+        settings_path=path,
+    )
+    assert service.send_email("initial", "body")
+    save_email_enabled(path, False)
+    FakeSMTP.last_message = None
+    assert service.send_email("pellet", "body") is False
+    assert service.send_email("error", "body") is False
+    assert FakeSMTP.last_message is None
+    save_email_enabled(path, True)
+    assert service.send_email("enabled again", "body")
+    assert FakeSMTP.last_message["Subject"] == "enabled again"

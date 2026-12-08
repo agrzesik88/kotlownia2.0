@@ -8,10 +8,11 @@ from typing import Any
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from controller.config import ControllerConfig, load_config
 from controller.manual import ManualControlRepository
+from controller.notifications import read_email_enabled, save_email_enabled
 from controller.scheduler import ScheduleRepository, schedule_from_dict
 
 
@@ -29,6 +30,12 @@ class AutomationSettingsPayload(BaseModel):
     boiler_loading_minutes: int = Field(gt=0, le=1440)
     boiler_loading_recheck_minutes: int = Field(gt=0, le=10080)
     pellet_low_level_percent: float = Field(ge=0.0, le=100.0)
+
+
+class NotificationSettingsPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    email_enabled: StrictBool
 
 
 class SchedulePayload(BaseModel):
@@ -105,6 +112,20 @@ def create_app(config_path: str | Path = "config/settings.toml") -> FastAPI:
         temporary.write_text(json.dumps(runtime_data, ensure_ascii=False), encoding="utf-8")
         temporary.replace(path)
         return data
+
+    notification_path = config.application.state_file.parent / "notification_settings.json"
+
+    @app.get("/api/notification-settings")
+    def get_notification_settings() -> dict[str, bool]:
+        return {"email_enabled": read_email_enabled(notification_path, config.email_notifications.enabled)}
+
+    @app.put("/api/notification-settings")
+    def put_notification_settings(payload: NotificationSettingsPayload) -> dict[str, bool]:
+        try:
+            save_email_enabled(notification_path, payload.email_enabled)
+        except OSError as exc:
+            raise HTTPException(500, "Nie udało się zapisać ustawień powiadomień") from exc
+        return {"email_enabled": payload.email_enabled}
 
     @app.get("/api/schedule")
     def get_schedule() -> dict[str, Any]:
