@@ -63,6 +63,8 @@
     .schedule-slider { position:relative; width:42px; height:22px; background:#475569; border-radius:999px; transition:.2s; flex:none; }
     .schedule-slider::after { content:""; position:absolute; width:18px; height:18px; left:2px; top:2px; background:#e5e7eb; border-radius:50%; transition:.2s; }
     .schedule-toggle input:checked + .schedule-slider { background:#16a34a; }
+    .schedule-toggle input:focus-visible + .schedule-slider { outline:2px solid #93c5fd; outline-offset:3px; }
+    .schedule-toggle input:disabled + .schedule-slider { opacity:.5; cursor:wait; }
     .schedule-toggle input:checked + .schedule-slider::after { transform:translateX(20px); }
     .schedule-toggle-label { font-size:.8rem; font-weight:700; min-width:78px; }
     @media(max-width:900px){.schedule-row{grid-template-columns:1fr 1fr}.schedule-row .schedule-field:nth-child(n+3){grid-column:1/3}}
@@ -141,6 +143,17 @@
     <p class="muted">Zmiana jest zapisywana do konfiguracji runtime. Sterownik zastosuje ją w kolejnym cyklu.</p>
     <div id="automationSaveStatus"></div>
   </section>
+  <section>
+    <h2>Powiadomienia</h2>
+    <label class="schedule-toggle">
+      <input id="emailEnabled" type="checkbox" role="switch" disabled>
+      <span class="schedule-slider" aria-hidden="true"></span>
+      <span>Powiadomienia e-mail</span>
+      <span id="emailEnabledLabel" class="muted" aria-live="polite">Ładowanie…</span>
+    </label>
+    <p class="muted">Wyłącza wszystkie wiadomości e-mail, także o błędach sterownika i niskim poziomie pelletu. Ostrzeżenia w panelu i aplikacji mobilnej pozostają aktywne. Zmiana zapisuje się automatycznie.</p>
+    <div id="notificationSaveStatus" role="status"></div>
+  </section>
   <section><h2>Historia</h2><div class="chart-wrap"><svg id="chart" viewBox="0 0 1000 270" preserveAspectRatio="none"></svg></div></section>
   <section>
     <div class="schedule-head"><h2>Harmonogram</h2><button id="save">Zapisz</button></div>
@@ -202,6 +215,40 @@ clearManual.onclick=async()=>{
  catch(err){manualMessage.textContent='Błąd: '+err.message;manualMessage.className='save-error'}
  finally{button.disabled=false;button.textContent=originalText}
 };
+const emailSwitch=document.getElementById('emailEnabled');
+const emailLabel=document.getElementById('emailEnabledLabel');
+const notificationStatus=document.getElementById('notificationSaveStatus');
+function renderEmailSetting(enabled){
+  emailSwitch.checked=enabled;
+  emailLabel.textContent=enabled?'WŁĄCZONE':'WYŁĄCZONE';
+}
+async function loadNotificationSettings(){
+  try{
+    const settings=await json('/api/notification-settings');
+    renderEmailSetting(settings.email_enabled);
+    emailSwitch.disabled=false;
+  }catch(err){
+    emailLabel.textContent='Niedostępne';
+    notificationStatus.textContent='Błąd odczytu: '+err.message;
+    notificationStatus.className='save-error';
+  }
+}
+emailSwitch.addEventListener('change',async()=>{
+  const desired=emailSwitch.checked;
+  emailSwitch.disabled=true;
+  emailLabel.textContent='Zapisywanie…';
+  try{
+    const settings=await json('/api/notification-settings',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({email_enabled:desired})});
+    renderEmailSetting(settings.email_enabled);
+    notificationStatus.textContent='Zapisano ustawienia powiadomień.';
+    notificationStatus.className='save-success';
+    emailSwitch.disabled=false;
+  }catch(err){
+    notificationStatus.textContent='Błąd zapisu: '+err.message;
+    notificationStatus.className='save-error';
+    await loadNotificationSettings();
+  }
+});
 async function loadAutomationSettings(){
   try{
     const s=await json('/api/automation-settings');
@@ -282,6 +329,7 @@ save.onclick=async()=>{try{const payload={timezone:'Europe/Warsaw'};document.que
  const windows=[...c.querySelectorAll('.schedule-row')].map(r=>({start:r.querySelector('.start').value,end:r.querySelector('.end').value,duration_minutes:Number(r.querySelector('.duration').value),repeat_minutes:Number(r.querySelector('.repeat').value),weekdays:[...r.querySelectorAll('.day-button.active')].map(b=>b.dataset.day),enabled:r.querySelector('.schedule-enabled').checked}));
  payload[c.dataset.key]={enabled:windows.some(w=>w.enabled),windows};
 });schedule=await json('/api/schedule',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});saveStatus.textContent='Zapisano ustawienia harmonogramu.';saveStatus.className='save-success';renderSchedule()}catch(err){saveStatus.textContent='Błąd zapisu: '+err.message;saveStatus.className='save-error'}};
+loadNotificationSettings();
 (async()=>{schedule=await json('/api/schedule');renderSchedule();await loadAutomationSettings();refresh();setInterval(refresh,5000)})();
 </script>
 </body></html>
