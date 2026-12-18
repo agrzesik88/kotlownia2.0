@@ -7,6 +7,7 @@ Wants=network.target
 Type=simple
 User=__USER__
 Group=__GROUP__
+SupplementaryGroups=video
 WorkingDirectory=__PROJECT_DIR__
 ExecStart=__PROJECT_DIR__/.venv/bin/python -m api.main --config __PROJECT_DIR__/config/settings.toml --host 0.0.0.0 --port 8088
 Restart=on-failure

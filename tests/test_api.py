@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 
 from fastapi.testclient import TestClient
+from pytest import MonkeyPatch
 
 from api.app import create_app
 
@@ -267,3 +268,70 @@ def test_notification_settings_reject_invalid_payload(tmp_path: Path) -> None:
     for payload in ({}, {"email_enabled": "false"}, {"email_enabled": 0}, {"email_enabled": False, "extra": True}):
         assert client.put("/api/notification-settings", json=payload).status_code == 422
     assert not (tmp_path / "notification_settings.json").exists()
+
+
+
+def test_camera_status_reports_missing_usb_camera(
+    tmp_path: Path, monkeypatch: MonkeyPatch
+) -> None:
+    device = tmp_path / "video0"
+    monkeypatch.setenv("KOTLOWNIA_CAMERA_DEVICE", str(device))
+    client = TestClient(create_app(write_config(tmp_path)))
+
+    response = client.get("/api/camera/status")
+
+    assert response.status_code == 200
+    assert response.json()["available"] is False
+    assert response.json()["device"] == str(device)
+    assert isinstance(response.json()["ffmpeg_available"], bool)
+
+
+def test_camera_stream_returns_service_unavailable_without_camera(
+    tmp_path: Path, monkeypatch: MonkeyPatch
+) -> None:
+    monkeypatch.setenv("KOTLOWNIA_CAMERA_DEVICE", str(tmp_path / "missing-video-device"))
+    client = TestClient(create_app(write_config(tmp_path)))
+
+    response = client.get("/api/camera/stream")
+
+    assert response.status_code == 503
+    assert "Kamera USB" in response.json()["detail"]
+
+
+
+def test_camera_stream_releases_lock_after_stream_finishes(
+    tmp_path: Path, monkeypatch: MonkeyPatch
+) -> None:
+    device = tmp_path / "video0"
+    device.touch()
+    monkeypatch.setenv("KOTLOWNIA_CAMERA_DEVICE", str(device))
+    monkeypatch.setattr("api.app.shutil.which", lambda _: "/usr/bin/ffmpeg")
+
+    class FakeStdout:
+        def __init__(self) -> None:
+            self.chunks = [b"frame", b""]
+
+        async def read(self, size: int) -> bytes:
+            return self.chunks.pop(0)
+
+    class FakeProcess:
+        def __init__(self) -> None:
+            self.stdout = FakeStdout()
+            self.returncode = 0
+
+    async def fake_create_subprocess_exec(*args, **kwargs):
+        return FakeProcess()
+
+    monkeypatch.setattr("api.app.asyncio.create_subprocess_exec", fake_create_subprocess_exec)
+    app = create_app(write_config(tmp_path))
+    client = TestClient(app)
+
+    first = client.get("/api/camera/stream")
+    assert first.status_code == 200
+    assert b"frame" in first.content
+    assert app.state.camera_stream_lock.locked() is False
+
+    second = client.get("/api/camera/stream")
+    assert second.status_code == 200
+    assert b"frame" in second.content
+    assert app.state.camera_stream_lock.locked() is False
