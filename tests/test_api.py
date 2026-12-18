@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 
 from fastapi.testclient import TestClient
+from pytest import MonkeyPatch
 
 from api.app import create_app
 
@@ -270,7 +271,9 @@ def test_notification_settings_reject_invalid_payload(tmp_path: Path) -> None:
 
 
 
-def test_camera_status_reports_missing_usb_camera(tmp_path: Path, monkeypatch) -> None:
+def test_camera_status_reports_missing_usb_camera(
+    tmp_path: Path, monkeypatch: MonkeyPatch
+) -> None:
     device = tmp_path / "video0"
     monkeypatch.setenv("KOTLOWNIA_CAMERA_DEVICE", str(device))
     client = TestClient(create_app(write_config(tmp_path)))
@@ -284,7 +287,7 @@ def test_camera_status_reports_missing_usb_camera(tmp_path: Path, monkeypatch) -
 
 
 def test_camera_stream_returns_service_unavailable_without_camera(
-    tmp_path: Path, monkeypatch
+    tmp_path: Path, monkeypatch: MonkeyPatch
 ) -> None:
     monkeypatch.setenv("KOTLOWNIA_CAMERA_DEVICE", str(tmp_path / "missing-video-device"))
     client = TestClient(create_app(write_config(tmp_path)))
