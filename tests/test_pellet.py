@@ -105,7 +105,7 @@ def test_successful_read_resets_failure_counter() -> None:
     assert sensor.using_last_good_value is False
 
 
-def test_small_level_changes_are_smoothed_by_filter() -> None:
+def test_small_fluctuations_do_not_accumulate_into_a_false_drop() -> None:
     backend = SequenceDistanceSensor(
         [0.570] * 7
         + [0.568] * 7
@@ -125,11 +125,7 @@ def test_small_level_changes_are_smoothed_by_filter() -> None:
 
     levels = [sensor.read_level_percent() for _ in range(5)]
 
-    assert levels[0] == pytest.approx(0.0)
-    assert levels[1] == pytest.approx(0.0)
-    assert levels[2] == pytest.approx(0.0)
-    assert levels[3] == pytest.approx((57.0 - 56.7) / 48.1 * 100.0)
-    assert levels[4] == levels[3]
+    assert levels == pytest.approx([0.0] * 5)
 
 
 def test_extreme_samples_are_ignored() -> None:
@@ -150,12 +146,12 @@ def test_extreme_samples_are_ignored() -> None:
     )
 
 
-def test_sudden_drop_must_be_confirmed_by_consecutive_reads() -> None:
+def test_sustained_drop_is_accepted_only_after_five_filtered_reads() -> None:
     normal_distance = 32.95  # około 50%
     lower_distance = 47.38  # około 20%
     backend = SequenceDistanceSensor(
         [normal_distance / 100.0] * 7 * 5
-        + [lower_distance / 100.0] * 7 * 5
+        + [lower_distance / 100.0] * 7 * 7
     )
     sensor = PelletSensor(
         hardware_config(sample_count=7, minimum_valid_samples=5),
@@ -164,11 +160,11 @@ def test_sudden_drop_must_be_confirmed_by_consecutive_reads() -> None:
     )
 
     normal_levels = [sensor.read_level_percent() for _ in range(5)]
-    lower_levels = [sensor.read_level_percent() for _ in range(5)]
+    lower_levels = [sensor.read_level_percent() for _ in range(7)]
 
     assert all(level == pytest.approx(50.0) for level in normal_levels)
-    assert lower_levels[:4] == [normal_levels[-1]] * 4
-    assert lower_levels[4] == pytest.approx(20.0)
+    assert lower_levels[:6] == [normal_levels[-1]] * 6
+    assert lower_levels[6] == pytest.approx(20.0)
 
 
 def test_short_lived_drop_is_discarded_when_level_recovers() -> None:
@@ -190,3 +186,23 @@ def test_short_lived_drop_is_discarded_when_level_recovers() -> None:
 
     assert all(level == pytest.approx(50.0) for level in normal_levels)
     assert all(level == normal_levels[-1] for level in after_disturbance)
+
+
+def test_level_increase_is_applied_immediately() -> None:
+    lower_distance = 47.38  # około 20%
+    higher_level_distance = 32.95  # około 50%
+    backend = SequenceDistanceSensor(
+        [lower_distance / 100.0] * 7 * 5
+        + [higher_level_distance / 100.0] * 7
+    )
+    sensor = PelletSensor(
+        hardware_config(sample_count=7, minimum_valid_samples=5),
+        simulation=False,
+        sensor=backend,
+    )
+
+    initial_levels = [sensor.read_level_percent() for _ in range(5)]
+    refilled_level = sensor.read_level_percent()
+
+    assert initial_levels[-1] == pytest.approx(20.0)
+    assert refilled_level == pytest.approx(50.0)
