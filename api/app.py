@@ -1,13 +1,16 @@
 from __future__ import annotations
 
+import asyncio
 import json
+import os
 from pathlib import Path
+import shutil
 import sqlite3
 from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from controller.config import ControllerConfig, load_config
@@ -50,6 +53,7 @@ def create_app(config_path: str | Path = "config/settings.toml") -> FastAPI:
     config = load_config(config_path)
     app = FastAPI(title="Kotłownia 2.0", version="0.4.1")
     app.state.controller_config = config
+    app.state.camera_stream_lock = asyncio.Lock()
     app.state.schedule_repository = ScheduleRepository(config.scheduler.schedule_file)
     app.state.manual_repository = ManualControlRepository(
         config.manual_control.command_file
@@ -182,6 +186,69 @@ def create_app(config_path: str | Path = "config/settings.toml") -> FastAPI:
     @app.post("/api/manual/clear")
     def clear_manual() -> dict[str, Any]:
         return app.state.manual_repository.clear().to_dict()
+
+    @app.get("/api/camera/status")
+    def camera_status() -> dict[str, Any]:
+        device = os.environ.get("KOTLOWNIA_CAMERA_DEVICE", "/dev/video0")
+        return {
+            "available": Path(device).exists(),
+            "device": device,
+            "ffmpeg_available": shutil.which("ffmpeg") is not None,
+        }
+
+    @app.get("/api/camera/stream")
+    async def camera_stream() -> StreamingResponse:
+        device = os.environ.get("KOTLOWNIA_CAMERA_DEVICE", "/dev/video0")
+        if not Path(device).exists():
+            raise HTTPException(503, "Kamera USB nie jest podłączona lub urządzenie jest niedostępne")
+        ffmpeg = shutil.which("ffmpeg")
+        if ffmpeg is None:
+            raise HTTPException(503, "Brak FFmpeg. Zainstaluj pakiet systemowy ffmpeg.")
+        if app.state.camera_stream_lock.locked():
+            raise HTTPException(409, "Podgląd z kamery jest już uruchomiony w innej przeglądarce")
+
+        await app.state.camera_stream_lock.acquire()
+
+        async def frames():
+            process = None
+            try:
+                process = await asyncio.create_subprocess_exec(
+                    ffmpeg,
+                    "-hide_banner",
+                    "-loglevel", "error",
+                    "-f", "v4l2",
+                    "-input_format", "mjpeg",
+                    "-video_size", "1280x720",
+                    "-framerate", "15",
+                    "-i", device,
+                    "-an",
+                    "-c:v", "copy",
+                    "-f", "mpjpeg",
+                    "pipe:1",
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.DEVNULL,
+                )
+                assert process.stdout is not None
+                while True:
+                    chunk = await process.stdout.read(65536)
+                    if not chunk:
+                        break
+                    yield chunk
+            finally:
+                if process is not None and process.returncode is None:
+                    process.terminate()
+                    try:
+                        await asyncio.wait_for(process.wait(), timeout=2.0)
+                    except asyncio.TimeoutError:
+                        process.kill()
+                        await process.wait()
+                app.state.camera_stream_lock.release()
+
+        return StreamingResponse(
+            frames(),
+            media_type="multipart/x-mixed-replace; boundary=ffmpeg",
+            headers={"Cache-Control": "no-store, no-cache, must-revalidate", "Pragma": "no-cache"},
+        )
 
     @app.get("/api/health")
     def health() -> dict[str, str]:
