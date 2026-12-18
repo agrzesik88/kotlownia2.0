@@ -193,7 +193,7 @@ def test_level_increase_is_applied_immediately() -> None:
     higher_level_distance = 32.95  # około 50%
     backend = SequenceDistanceSensor(
         [lower_distance / 100.0] * 7 * 5
-        + [higher_level_distance / 100.0] * 7
+        + [higher_level_distance / 100.0] * 7 * 3
     )
     sensor = PelletSensor(
         hardware_config(sample_count=7, minimum_valid_samples=5),
@@ -202,7 +202,8 @@ def test_level_increase_is_applied_immediately() -> None:
     )
 
     initial_levels = [sensor.read_level_percent() for _ in range(5)]
-    refilled_level = sensor.read_level_percent()
+    refill_levels = [sensor.read_level_percent() for _ in range(3)]
 
     assert initial_levels[-1] == pytest.approx(20.0)
-    assert refilled_level == pytest.approx(50.0)
+    assert refill_levels[:2] == [initial_levels[-1]] * 2
+    assert refill_levels[2] == pytest.approx(50.0)
