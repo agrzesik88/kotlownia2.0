@@ -150,7 +150,6 @@ def test_extreme_samples_are_ignored() -> None:
     )
 
 
-
 def test_sudden_drop_must_be_confirmed_by_consecutive_reads() -> None:
     normal_distance = 32.95  # około 50%
     lower_distance = 47.38  # około 20%
