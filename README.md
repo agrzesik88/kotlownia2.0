@@ -194,6 +194,40 @@ Panel WWW może zostać zrestartowany bez zatrzymywania głównego sterownika.
 
 Portu 8088 nie należy przekierowywać na routerze. Panel jest przeznaczony do użytku w zaufanej sieci LAN.
 
+## Monitoring USB
+
+Panel WWW może wyświetlać obraz na żywo z kamery USB UVC, np. Logitech C920.
+Podgląd jest uruchamiany dopiero po kliknięciu **Uruchom podgląd**. Zamknięcie
+podglądu, ukrycie karty przeglądarki lub opuszczenie strony kończy strumień i
+zamyka proces FFmpeg. Obraz nie jest nagrywany ani zapisywany.
+
+Wymagania na Raspberry Pi:
+
+    sudo apt update
+    sudo apt install ffmpeg v4l-utils
+
+Sprawdzenie wykrytej kamery:
+
+    v4l2-ctl --list-devices
+    ls -l /dev/video*
+
+Usługa panelu WWW otrzymuje dodatkową grupę systemową `video`, aby mogła
+otworzyć urządzenie kamery. Po aktualizacji pliku usługi należy ją przeładować
+i zrestartować:
+
+    sudo systemctl daemon-reload
+    sudo systemctl restart kotlownia-web.service
+
+Domyślne urządzenie to `/dev/video0`. Jeśli kamera jest dostępna pod inną
+ścieżką, ustaw zmienną środowiskową `KOTLOWNIA_CAMERA_DEVICE` w usłudze
+`kotlownia-web.service`.
+
+API monitoringu:
+
+- GET /api/camera/status — dostępność urządzenia i FFmpeg,
+- GET /api/camera/stream — strumień MJPEG; proces FFmpeg działa tylko podczas
+  aktywnego połączenia przeglądarki.
+
 ## Historia SQLite
 
 Historia jest domyślnie włączona:
