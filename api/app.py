@@ -236,11 +236,17 @@ def create_app(config_path: str | Path = "config/settings.toml") -> FastAPI:
                     yield chunk
             finally:
                 if process is not None and process.returncode is None:
-                    process.terminate()
+                    try:
+                        process.terminate()
+                    except ProcessLookupError:
+                        pass
                     try:
                         await asyncio.wait_for(process.wait(), timeout=2.0)
                     except asyncio.TimeoutError:
-                        process.kill()
+                        try:
+                            process.kill()
+                        except ProcessLookupError:
+                            pass
                         await process.wait()
                 app.state.camera_stream_lock.release()
 
