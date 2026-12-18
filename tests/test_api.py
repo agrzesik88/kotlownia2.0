@@ -267,3 +267,29 @@ def test_notification_settings_reject_invalid_payload(tmp_path: Path) -> None:
     for payload in ({}, {"email_enabled": "false"}, {"email_enabled": 0}, {"email_enabled": False, "extra": True}):
         assert client.put("/api/notification-settings", json=payload).status_code == 422
     assert not (tmp_path / "notification_settings.json").exists()
+
+
+
+def test_camera_status_reports_missing_usb_camera(tmp_path: Path, monkeypatch) -> None:
+    device = tmp_path / "video0"
+    monkeypatch.setenv("KOTLOWNIA_CAMERA_DEVICE", str(device))
+    client = TestClient(create_app(write_config(tmp_path)))
+
+    response = client.get("/api/camera/status")
+
+    assert response.status_code == 200
+    assert response.json()["available"] is False
+    assert response.json()["device"] == str(device)
+    assert isinstance(response.json()["ffmpeg_available"], bool)
+
+
+def test_camera_stream_returns_service_unavailable_without_camera(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setenv("KOTLOWNIA_CAMERA_DEVICE", str(tmp_path / "missing-video-device"))
+    client = TestClient(create_app(write_config(tmp_path)))
+
+    response = client.get("/api/camera/stream")
+
+    assert response.status_code == 503
+    assert "Kamera USB" in response.json()["detail"]
