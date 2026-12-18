@@ -96,11 +96,12 @@ def test_successful_read_resets_failure_counter() -> None:
         sensor=backend,
     )
 
-    sensor.read_level_percent()
+    first_level = sensor.read_level_percent()
     sensor.read_level_percent()
     recovered_level = sensor.read_level_percent()
 
-    assert recovered_level == pytest.approx(55.093555093555096)
+    # Pojedynczy niższy odczyt po odzyskaniu echa nie obniża poziomu.
+    assert recovered_level == first_level
     assert sensor.consecutive_failures == 0
     assert sensor.using_last_good_value is False
 
