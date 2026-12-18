@@ -155,8 +155,8 @@ def test_sudden_drop_must_be_confirmed_by_consecutive_reads() -> None:
     normal_distance = 32.95  # około 50%
     lower_distance = 47.38  # około 20%
     backend = SequenceDistanceSensor(
-        [normal_distance / 100.0] * 7
-        + [lower_distance / 100.0] * 7 * 4
+        [normal_distance / 100.0] * 7 * 5
+        + [lower_distance / 100.0] * 7 * 5
     )
     sensor = PelletSensor(
         hardware_config(sample_count=7, minimum_valid_samples=5),
@@ -164,25 +164,20 @@ def test_sudden_drop_must_be_confirmed_by_consecutive_reads() -> None:
         sensor=backend,
     )
 
-    normal_level = sensor.read_level_percent()
-    first = sensor.read_level_percent()
-    second = sensor.read_level_percent()
-    third = sensor.read_level_percent()
-    confirmed = sensor.read_level_percent()
+    normal_levels = [sensor.read_level_percent() for _ in range(5)]
+    lower_levels = [sensor.read_level_percent() for _ in range(5)]
 
-    assert normal_level == pytest.approx(50.0)
-    assert first == normal_level
-    assert second == normal_level
-    assert third == normal_level
-    assert confirmed == pytest.approx(20.0)
+    assert all(level == pytest.approx(50.0) for level in normal_levels)
+    assert lower_levels[:4] == [normal_levels[-1]] * 4
+    assert lower_levels[4] == pytest.approx(20.0)
 
 
 def test_short_lived_drop_is_discarded_when_level_recovers() -> None:
     normal_distance = 32.95
     lower_distance = 47.38
     backend = SequenceDistanceSensor(
-        [normal_distance / 100.0] * 7
-        + [lower_distance / 100.0] * 7 * 2
+        [normal_distance / 100.0] * 7 * 5
+        + [lower_distance / 100.0] * 7 * 3
         + [normal_distance / 100.0] * 7 * 3
     )
     sensor = PelletSensor(
@@ -191,7 +186,8 @@ def test_short_lived_drop_is_discarded_when_level_recovers() -> None:
         sensor=backend,
     )
 
-    normal_level = sensor.read_level_percent()
-    readings = [sensor.read_level_percent() for _ in range(5)]
+    normal_levels = [sensor.read_level_percent() for _ in range(5)]
+    after_disturbance = [sensor.read_level_percent() for _ in range(6)]
 
-    assert all(level == normal_level for level in readings)
+    assert all(level == pytest.approx(50.0) for level in normal_levels)
+    assert all(level == normal_levels[-1] for level in after_disturbance)
