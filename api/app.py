@@ -205,11 +205,6 @@ def create_app(config_path: str | Path = "config/settings.toml") -> FastAPI:
         ffmpeg = shutil.which("ffmpeg")
         if ffmpeg is None:
             raise HTTPException(503, "Brak FFmpeg. Zainstaluj pakiet systemowy ffmpeg.")
-        if app.state.camera_stream_lock.locked():
-            raise HTTPException(409, "Podgląd z kamery jest już uruchomiony w innej przeglądarce")
-
-        await app.state.camera_stream_lock.acquire()
-
         lock = app.state.camera_stream_lock
         if lock.locked():
             raise HTTPException(409, "Podgląd z kamery jest już uruchomiony w innej przeglądarce")
