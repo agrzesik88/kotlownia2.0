@@ -210,6 +210,12 @@ def create_app(config_path: str | Path = "config/settings.toml") -> FastAPI:
 
         await app.state.camera_stream_lock.acquire()
 
+        lock = app.state.camera_stream_lock
+        if lock.locked():
+            raise HTTPException(409, "Podgląd z kamery jest już uruchomiony w innej przeglądarce")
+
+        await lock.acquire()
+
         async def frames() -> AsyncIterator[bytes]:
             process = None
             try:
@@ -249,9 +255,16 @@ def create_app(config_path: str | Path = "config/settings.toml") -> FastAPI:
                         except ProcessLookupError:
                             pass
                         await process.wait()
-                app.state.camera_stream_lock.release()
 
-        return StreamingResponse(
+        class LockReleasingStreamingResponse(StreamingResponse):
+            async def __call__(self, scope, receive, send):
+                try:
+                    await super().__call__(scope, receive, send)
+                finally:
+                    if lock.locked():
+                        lock.release()
+
+        return LockReleasingStreamingResponse(
             frames(),
             media_type="multipart/x-mixed-replace; boundary=ffmpeg",
             headers={"Cache-Control": "no-store, no-cache, must-revalidate", "Pragma": "no-cache"},
