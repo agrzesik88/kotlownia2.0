@@ -256,57 +256,7 @@ emailSwitch.addEventListener('change',async()=>{
   }catch(err){
     notificationStatus.textContent='Błąd zapisu: '+err.message;
     notificationStatus.className='save-error';
-    await const openCameraButton=document.getElementById('openCamera');
-const closeCameraButton=document.getElementById('closeCamera');
-const cameraStatus=document.getElementById('cameraStatus');
-const cameraView=document.getElementById('cameraView');
-const cameraStream=document.getElementById('cameraStream');
-let cameraPreviewActive=false;
-function stopCameraPreview(message='Podgląd wyłączony. Kamera nie pobiera obrazu.'){
-  cameraPreviewActive=false;
-  cameraStream.removeAttribute('src');
-  cameraView.style.display='none';
-  openCameraButton.disabled=false;
-  openCameraButton.textContent='Uruchom podgląd';
-  cameraStatus.textContent=message;
-}
-async function startCameraPreview(){
-  openCameraButton.disabled=true;
-  cameraStatus.textContent='Sprawdzanie kamery…';
-  try{
-    const status=await json('/api/camera/status');
-    if(!status.available){
-      stopCameraPreview('Kamera niedostępna. Sprawdź, czy Logitech C920 jest podłączona do Raspberry Pi.');
-      return;
-    }
-    if(!status.ffmpeg_available){
-      stopCameraPreview('Brak FFmpeg na Raspberry Pi. Zainstaluj pakiet: sudo apt install ffmpeg');
-      return;
-    }
-    cameraPreviewActive=true;
-    cameraView.style.display='block';
-    cameraStatus.textContent='Łączenie z kamerą…';
-    openCameraButton.textContent='Monitoring aktywny';
-    cameraStream.src='/api/camera/stream?start='+Date.now();
-  }catch(err){
-    stopCameraPreview('Nie udało się uruchomić monitoringu: '+err.message);
-  }
-}
-openCameraButton.addEventListener('click',startCameraPreview);
-closeCameraButton.addEventListener('click',()=>stopCameraPreview());
-cameraStream.addEventListener('load',()=>{
-  if(cameraPreviewActive)cameraStatus.textContent='Podgląd na żywo aktywny.';
-});
-cameraStream.addEventListener('error',()=>{
-  if(cameraPreviewActive)stopCameraPreview('Strumień kamery został przerwany. Sprawdź podłączenie kamery.');
-});
-document.addEventListener('visibilitychange',()=>{
-  if(document.hidden&&cameraPreviewActive)stopCameraPreview('Podgląd zatrzymany po ukryciu strony.');
-});
-window.addEventListener('pagehide',()=>{
-  cameraStream.removeAttribute('src');
-});
-loadNotificationSettings();
+    await loadNotificationSettings();
   }
 });
 async function loadAutomationSettings(){
@@ -389,6 +339,56 @@ save.onclick=async()=>{try{const payload={timezone:'Europe/Warsaw'};document.que
  const windows=[...c.querySelectorAll('.schedule-row')].map(r=>({start:r.querySelector('.start').value,end:r.querySelector('.end').value,duration_minutes:Number(r.querySelector('.duration').value),repeat_minutes:Number(r.querySelector('.repeat').value),weekdays:[...r.querySelectorAll('.day-button.active')].map(b=>b.dataset.day),enabled:r.querySelector('.schedule-enabled').checked}));
  payload[c.dataset.key]={enabled:windows.some(w=>w.enabled),windows};
 });schedule=await json('/api/schedule',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});saveStatus.textContent='Zapisano ustawienia harmonogramu.';saveStatus.className='save-success';renderSchedule()}catch(err){saveStatus.textContent='Błąd zapisu: '+err.message;saveStatus.className='save-error'}};
+const openCameraButton=document.getElementById('openCamera');
+const closeCameraButton=document.getElementById('closeCamera');
+const cameraStatus=document.getElementById('cameraStatus');
+const cameraView=document.getElementById('cameraView');
+const cameraStream=document.getElementById('cameraStream');
+let cameraPreviewActive=false;
+function stopCameraPreview(message='Podgląd wyłączony. Kamera nie pobiera obrazu.'){
+  cameraPreviewActive=false;
+  cameraStream.removeAttribute('src');
+  cameraView.style.display='none';
+  openCameraButton.disabled=false;
+  openCameraButton.textContent='Uruchom podgląd';
+  cameraStatus.textContent=message;
+}
+async function startCameraPreview(){
+  openCameraButton.disabled=true;
+  cameraStatus.textContent='Sprawdzanie kamery…';
+  try{
+    const status=await json('/api/camera/status');
+    if(!status.available){
+      stopCameraPreview('Kamera niedostępna. Sprawdź, czy Logitech C920 jest podłączona do Raspberry Pi.');
+      return;
+    }
+    if(!status.ffmpeg_available){
+      stopCameraPreview('Brak FFmpeg na Raspberry Pi. Zainstaluj pakiet: sudo apt install ffmpeg');
+      return;
+    }
+    cameraPreviewActive=true;
+    cameraView.style.display='block';
+    cameraStatus.textContent='Łączenie z kamerą…';
+    openCameraButton.textContent='Monitoring aktywny';
+    cameraStream.src='/api/camera/stream?start='+Date.now();
+  }catch(err){
+    stopCameraPreview('Nie udało się uruchomić monitoringu: '+err.message);
+  }
+}
+openCameraButton.addEventListener('click',startCameraPreview);
+closeCameraButton.addEventListener('click',()=>stopCameraPreview());
+cameraStream.addEventListener('load',()=>{
+  if(cameraPreviewActive)cameraStatus.textContent='Podgląd na żywo aktywny.';
+});
+cameraStream.addEventListener('error',()=>{
+  if(cameraPreviewActive)stopCameraPreview('Strumień kamery został przerwany. Sprawdź podłączenie kamery.');
+});
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden&&cameraPreviewActive)stopCameraPreview('Podgląd zatrzymany po ukryciu strony.');
+});
+window.addEventListener('pagehide',()=>{
+  cameraStream.removeAttribute('src');
+});
 loadNotificationSettings();
 (async()=>{schedule=await json('/api/schedule');renderSchedule();await loadAutomationSettings();refresh();setInterval(refresh,5000)})();
 </script>
