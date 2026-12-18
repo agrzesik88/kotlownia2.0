@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import shutil
 import sqlite3
+from collections.abc import AsyncIterator
 from datetime import datetime, timezone
 from typing import Any
 
@@ -209,7 +210,7 @@ def create_app(config_path: str | Path = "config/settings.toml") -> FastAPI:
 
         await app.state.camera_stream_lock.acquire()
 
-        async def frames():
+        async def frames() -> AsyncIterator[bytes]:
             process = None
             try:
                 process = await asyncio.create_subprocess_exec(
