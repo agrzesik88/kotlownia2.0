@@ -25,6 +25,8 @@ class DistanceSensorProtocol(Protocol):
 
 class PelletSensor:
     _LEVEL_FILTER_WINDOW = 5
+    _DROP_CONFIRMATION_THRESHOLD_PERCENT = 5.0
+    _DROP_CONFIRMATION_READINGS = 3
 
     def __init__(
         self,
@@ -39,6 +41,7 @@ class PelletSensor:
         self._last_good_level_percent: float | None = None
         self._consecutive_failures = 0
         self._using_last_good_value = False
+        self._pending_drop_readings = 0
         self._level_history: deque[float] = deque(
             maxlen=self._LEVEL_FILTER_WINDOW
         )
@@ -135,13 +138,29 @@ class PelletSensor:
         self._level_history.append(raw_level_percent)
         filtered_level_percent = float(median(self._level_history))
 
-        if (
-            self._last_good_level_percent is not None
-            and abs(filtered_level_percent - self._last_good_level_percent)
-            <= self.config.level_tolerance_percent
-        ):
-            filtered_level_percent = self._last_good_level_percent
+        if self._last_good_level_percent is not None:
+            is_sudden_drop = (
+                filtered_level_percent
+                < self._last_good_level_percent
+                - self._DROP_CONFIRMATION_THRESHOLD_PERCENT
+            )
+            if is_sudden_drop:
+                self._pending_drop_readings += 1
+                if self._pending_drop_readings < self._DROP_CONFIRMATION_READINGS:
+                    # Duży spadek musi utrzymać się w kolejnych odczytach.
+                    # Pojedyncze odbicie echa nie zmienia poziomu ani alarmu.
+                    self._mark_success(self._last_good_level_percent)
+                    return self._last_good_level_percent
+            else:
+                self._pending_drop_readings = 0
 
+            if (
+                abs(filtered_level_percent - self._last_good_level_percent)
+                <= self.config.level_tolerance_percent
+            ):
+                filtered_level_percent = self._last_good_level_percent
+
+        self._pending_drop_readings = 0
         self._mark_success(filtered_level_percent)
         return filtered_level_percent
 
