@@ -296,3 +296,42 @@ def test_camera_stream_returns_service_unavailable_without_camera(
 
     assert response.status_code == 503
     assert "Kamera USB" in response.json()["detail"]
+
+
+
+def test_camera_stream_releases_lock_after_stream_finishes(
+    tmp_path: Path, monkeypatch: MonkeyPatch
+) -> None:
+    device = tmp_path / "video0"
+    device.touch()
+    monkeypatch.setenv("KOTLOWNIA_CAMERA_DEVICE", str(device))
+    monkeypatch.setattr("api.app.shutil.which", lambda _: "/usr/bin/ffmpeg")
+
+    class FakeStdout:
+        def __init__(self) -> None:
+            self.chunks = [b"frame", b""]
+
+        async def read(self, size: int) -> bytes:
+            return self.chunks.pop(0)
+
+    class FakeProcess:
+        def __init__(self) -> None:
+            self.stdout = FakeStdout()
+            self.returncode = 0
+
+    async def fake_create_subprocess_exec(*args, **kwargs):
+        return FakeProcess()
+
+    monkeypatch.setattr("api.app.asyncio.create_subprocess_exec", fake_create_subprocess_exec)
+    app = create_app(write_config(tmp_path))
+    client = TestClient(app)
+
+    first = client.get("/api/camera/stream")
+    assert first.status_code == 200
+    assert b"frame" in first.content
+    assert app.state.camera_stream_lock.locked() is False
+
+    second = client.get("/api/camera/stream")
+    assert second.status_code == 200
+    assert b"frame" in second.content
+    assert app.state.camera_stream_lock.locked() is False
