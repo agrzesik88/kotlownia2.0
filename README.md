@@ -212,9 +212,10 @@ Sprawdzenie wykrytej kamery:
     ls -l /dev/video*
 
 Usługa panelu WWW otrzymuje dodatkową grupę systemową `video`, aby mogła
-otworzyć urządzenie kamery. Po aktualizacji pliku usługi należy ją przeładować
-i zrestartować:
+otworzyć urządzenie kamery. Zaktualizuj zainstalowany plik usługi skryptem
+instalacyjnym projektu, a następnie zrestartuj panel:
 
+    sudo ./scripts/install_service.sh
     sudo systemctl daemon-reload
     sudo systemctl restart kotlownia-web.service
 
