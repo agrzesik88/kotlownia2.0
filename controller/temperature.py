@@ -13,13 +13,31 @@ class TemperatureSensor:
     def __init__(self, config: TemperatureConfig, simulation: bool) -> None:
         self.config = config
         self.simulation = simulation
+        self._last_good_temperature_c: float | None = None
+        self._consecutive_failures = 0
+
+    @property
+    def last_good_temperature_c(self) -> float | None:
+        return self._last_good_temperature_c
+
+    @property
+    def consecutive_failures(self) -> int:
+        return self._consecutive_failures
 
     def read_celsius(self) -> float:
-        if self.simulation:
-            return self.config.simulation_value_c
+        try:
+            if self.simulation:
+                value = self.config.simulation_value_c
+            else:
+                sensor_file = self.config.sensor_file or self._discover_sensor_file()
+                value = self._read_ds18b20(sensor_file)
+        except Exception:
+            self._consecutive_failures += 1
+            raise
 
-        sensor_file = self.config.sensor_file or self._discover_sensor_file()
-        return self._read_ds18b20(sensor_file)
+        self._last_good_temperature_c = value
+        self._consecutive_failures = 0
+        return value
 
     @staticmethod
     def _discover_sensor_file() -> Path:
