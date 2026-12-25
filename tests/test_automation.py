@@ -164,3 +164,45 @@ def test_pellet_boiler_power_can_be_overridden_off() -> None:
         )
     )
     assert decision.pellet_boiler_power_on is False
+
+
+def test_missing_temperature_disables_only_automatic_boiler_loading() -> None:
+    controller = AutomationController()
+    controller.evaluate(
+        make_input(
+            pipe_temperature_c=50.0,
+            pellet_heating_detected=True,
+            monotonic_seconds=100.0,
+        )
+    )
+
+    decision = controller.evaluate(
+        AutomationInput(
+            pipe_temperature_c=0.0,
+            pellet_level_percent=75.0,
+            pellet_heating_detected=False,
+            monotonic_seconds=101.0,
+            temperature_available=False,
+        )
+    )
+
+    assert not decision.boiler_loading_on
+    assert decision.state is BoilerState.IDLE
+    assert "Brak odczytu temperatury" in decision.reason
+
+
+def test_manual_boiler_loading_remains_available_without_temperature() -> None:
+    controller = AutomationController()
+    decision = controller.evaluate(
+        AutomationInput(
+            pipe_temperature_c=0.0,
+            pellet_level_percent=100.0,
+            pellet_heating_detected=False,
+            monotonic_seconds=1.0,
+            temperature_available=False,
+            boiler_loading_requested=True,
+        )
+    )
+
+    assert decision.boiler_loading_on
+    assert decision.state is BoilerState.BOILER_LOADING
