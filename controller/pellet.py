@@ -45,8 +45,8 @@ class PelletSensor:
 
         self._validate_config()
 
-        if not simulation and self._sensor is None:
-            self._initialize_gpio()
+        # Czujnik GPIO inicjalizujemy leniwie przy odczycie, aby jego brak
+        # nie uniemożliwiał uruchomienia sterownika ani ręcznego sterowania.
 
     @property
     def consecutive_failures(self) -> int:
@@ -127,6 +127,8 @@ class PelletSensor:
             return value
 
         try:
+            if self._sensor is None:
+                self._initialize_gpio()
             distance_cm = self.read_distance_cm()
             raw_level_percent = self.distance_to_percent(distance_cm)
         except (SensorError, SensorTimeoutError, InvalidMeasurementError) as exc:

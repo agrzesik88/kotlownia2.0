@@ -125,21 +125,46 @@ class ControllerApplication:
 
     def run_once(self) -> ControllerState:
         now = self.clock()
+        temperature_sensor_failed = False
+        pellet_sensor_failed = False
         try:
             self._load_runtime_automation_settings()
-            temperature = self.temperature.read_celsius()
-            pellet_level = self.pellet.read_level_percent()
-            heating_detected = temperature >= self.config.temperature.heating_available_c
+            temperature: float | None
+            pellet_level: float | None
+            try:
+                temperature = self.temperature.read_celsius()
+            except Exception as exc:
+                temperature_sensor_failed = True
+                temperature = self.temperature.last_good_temperature_c
+                logging.warning("DS18B20 niedostępny — pomijam zależną automatykę: %s", exc)
+
+            try:
+                pellet_level = self.pellet.read_level_percent()
+            except Exception as exc:
+                pellet_sensor_failed = True
+                pellet_level = self.pellet.last_good_level_percent
+                logging.warning("HC-SR04 niedostępny — pomijam ocenę poziomu pelletu: %s", exc)
+
+            # Brak temperatury blokuje wyłącznie automatykę zależną od temperatury.
+            # Brak poziomu pelletu nie jest interpretowany jako pusty zasobnik.
+            automation_temperature = temperature if temperature is not None else 0.0
+            automation_pellet_level = pellet_level if pellet_level is not None else 100.0
+            heating_detected = (
+                not temperature_sensor_failed
+                and temperature is not None
+                and temperature >= self.config.temperature.heating_available_c
+            )
             schedule = self.scheduler.evaluate() if self.scheduler is not None else ScheduleDecision(False, False)
             manual = self.manual_control.evaluate() if self.manual_control is not None else ManualControlDecision()
             # Priorytet sterowania: RĘCZNE > HARMONOGRAM > AUTOMATYKA.
             # Automatyka dotyczy wyłącznie pompy bojlera.
             decision = self.automation.evaluate(
                 AutomationInput(
-                    pipe_temperature_c=temperature,
-                    pellet_level_percent=pellet_level,
+                    pipe_temperature_c=automation_temperature,
+                    pellet_level_percent=automation_pellet_level,
                     pellet_heating_detected=heating_detected,
                     monotonic_seconds=now,
+                    temperature_available=(not temperature_sensor_failed and temperature is not None),
                     boiler_loading_requested=False,
                     pellet_boiler_power_override=None,
                 )
@@ -205,7 +230,8 @@ class ControllerApplication:
             self._update_output_status(decision, schedule, manual)
             self.state.last_error = None
             self._publish_recovery_if_needed()
-            self._update_pellet_events(now, pellet_level, decision.pellet_low)
+            if pellet_level is not None:
+                self._update_pellet_events(now, pellet_level, decision.pellet_low)
         except Exception as exc:
             decision = self.automation.fail_safe(str(exc))
             self.relays.apply(
@@ -244,8 +270,10 @@ class ControllerApplication:
                 self.event_bus.publish(ControllerEvent(EventType.CONTROLLER_ERROR, f"Błąd sterownika: {exc}", {"error": str(exc)}))
             self._had_error = True
         finally:
+            self.state.temperature_sensor_consecutive_failures = self.temperature.consecutive_failures
+            self.state.temperature_sensor_stale = temperature_sensor_failed
             self.state.pellet_sensor_consecutive_failures = self.pellet.consecutive_failures
-            self.state.pellet_sensor_stale = self.pellet.using_last_good_value
+            self.state.pellet_sensor_stale = pellet_sensor_failed or self.pellet.using_last_good_value
             self._update_alerts()
             self._copy_relay_state()
             self.state.update_timestamp()
@@ -356,8 +384,16 @@ class ControllerApplication:
         alerts: list[dict[str, str]] = []
         if self.state.pellet_low:
             alerts.append({"severity": "WARNING", "code": "PELLET_LOW", "message": f"Niski poziom pelletu: {self.state.pellet_level_percent:.1f}%"})
+        if self.state.temperature_sensor_stale:
+            alerts.append({"severity": "WARNING", "code": "TEMPERATURE_SENSOR_STALE", "message": "DS18B20 nie dostarcza poprawnych pomiarów. Automatyka zależna od temperatury jest wstrzymana."})
         if self.state.pellet_sensor_stale:
-            alerts.append({"severity": "WARNING", "code": "PELLET_SENSOR_STALE", "message": "HC-SR04 nie dostarcza poprawnych pomiarów. Używany jest ostatni poprawny odczyt " f"({self.state.pellet_sensor_consecutive_failures} błędów)."})
+            pellet_sensor_message = "HC-SR04 nie dostarcza poprawnych pomiarów."
+            if self.state.pellet_level_percent is None:
+                pellet_sensor_message += " Brak danych — ocena poziomu pelletu została pominięta."
+            else:
+                pellet_sensor_message += " Używany jest ostatni poprawny odczyt."
+            pellet_sensor_message += f" ({self.state.pellet_sensor_consecutive_failures} błędów)."
+            alerts.append({"severity": "WARNING", "code": "PELLET_SENSOR_STALE", "message": pellet_sensor_message})
         if self.state.last_error:
             alerts.append({"severity": "ERROR", "code": "CONTROLLER_ERROR", "message": f"Błąd sterownika: {self.state.last_error}"})
         self.state.alerts = alerts

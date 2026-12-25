@@ -19,6 +19,7 @@ class AutomationInput:
     pellet_level_percent: float
     pellet_heating_detected: bool
     monotonic_seconds: float
+    temperature_available: bool = True
     boiler_loading_requested: bool = False
     pellet_boiler_power_override: bool | None = None
 
@@ -106,6 +107,16 @@ class AutomationController:
                 pellet_low=pellet_low,
                 boiler_loading_on=True,
                 reason="Pompa bojlera pracuje w trybie ręcznym",
+            )
+
+        # Ręczne sterowanie zostało obsłużone powyżej. Bez temperatury
+        # wyłączamy wyłącznie automatykę pompy bojlera.
+        if not inputs.temperature_available:
+            self._boiler_loading_started_at = None
+            self._state = BoilerState.IDLE
+            return self._decision(
+                pellet_low=pellet_low,
+                reason="Brak odczytu temperatury — automatyka pompy bojlera wstrzymana",
             )
 
         if self._state is BoilerState.BOILER_LOADING and self._boiler_loading_started_at is None:
