@@ -150,7 +150,8 @@ class ControllerApplication:
             automation_temperature = temperature if temperature is not None else 0.0
             automation_pellet_level = pellet_level if pellet_level is not None else 100.0
             heating_detected = (
-                temperature is not None
+                not temperature_sensor_failed
+                and temperature is not None
                 and temperature >= self.config.temperature.heating_available_c
             )
             schedule = self.scheduler.evaluate() if self.scheduler is not None else ScheduleDecision(False, False)
@@ -163,7 +164,7 @@ class ControllerApplication:
                     pellet_level_percent=automation_pellet_level,
                     pellet_heating_detected=heating_detected,
                     monotonic_seconds=now,
-                    temperature_available=temperature is not None,
+                    temperature_available=(not temperature_sensor_failed and temperature is not None),
                     boiler_loading_requested=False,
                     pellet_boiler_power_override=None,
                 )
@@ -386,7 +387,13 @@ class ControllerApplication:
         if self.state.temperature_sensor_stale:
             alerts.append({"severity": "WARNING", "code": "TEMPERATURE_SENSOR_STALE", "message": "DS18B20 nie dostarcza poprawnych pomiarów. Automatyka zależna od temperatury jest wstrzymana."})
         if self.state.pellet_sensor_stale:
-            alerts.append({"severity": "WARNING", "code": "PELLET_SENSOR_STALE", "message": "HC-SR04 nie dostarcza poprawnych pomiarów. Używany jest ostatni poprawny odczyt " f"({self.state.pellet_sensor_consecutive_failures} błędów)."})
+            pellet_sensor_message = "HC-SR04 nie dostarcza poprawnych pomiarów."
+            if self.state.pellet_level_percent is None:
+                pellet_sensor_message += " Brak danych — ocena poziomu pelletu została pominięta."
+            else:
+                pellet_sensor_message += " Używany jest ostatni poprawny odczyt."
+            pellet_sensor_message += f" ({self.state.pellet_sensor_consecutive_failures} błędów)."
+            alerts.append({"severity": "WARNING", "code": "PELLET_SENSOR_STALE", "message": pellet_sensor_message})
         if self.state.last_error:
             alerts.append({"severity": "ERROR", "code": "CONTROLLER_ERROR", "message": f"Błąd sterownika: {self.state.last_error}"})
         self.state.alerts = alerts
