@@ -125,12 +125,12 @@ class ControllerApplication:
 
     def run_once(self) -> ControllerState:
         now = self.clock()
+        temperature_sensor_failed = False
+        pellet_sensor_failed = False
         try:
             self._load_runtime_automation_settings()
             temperature: float | None
             pellet_level: float | None
-            temperature_sensor_failed = False
-            pellet_sensor_failed = False
             try:
                 temperature = self.temperature.read_celsius()
             except Exception as exc:
@@ -163,6 +163,7 @@ class ControllerApplication:
                     pellet_level_percent=automation_pellet_level,
                     pellet_heating_detected=heating_detected,
                     monotonic_seconds=now,
+                    temperature_available=temperature is not None,
                     boiler_loading_requested=False,
                     pellet_boiler_power_override=None,
                 )
