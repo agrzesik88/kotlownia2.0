@@ -53,10 +53,6 @@ class PelletSensor:
         return self._consecutive_failures
 
     @property
-    def last_good_level_percent(self) -> float | None:
-        return self._last_good_level_percent
-
-    @property
     def using_last_good_value(self) -> bool:
         return self._using_last_good_value
 
